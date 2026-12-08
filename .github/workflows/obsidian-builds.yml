@@ -1,7 +1,10 @@
 name: Check new Obsidian builds
 # Custom Views builds on Obsidian internals (Bases' filter editor, Canvas, the drag manager)
 # that can change in any release without notice (#37). This runs the plugin's checks
-# against every new public and Catalyst build, and opens an issue when one breaks it.
+# against every new public build, and opens an issue when one breaks it.
+# Catalyst builds aren't checked here: their downloads need a signed-in account and
+# answer 404 to CI (#42). Each one gets checked within three hours of going public;
+# to check one sooner, run `npm run check:obsidian` on a Mac that has it installed.
 on:
     schedule:
         - cron: "17 */3 * * *"
@@ -43,11 +46,7 @@ jobs:
                     const r = JSON.parse(process.env.RELEASES);
                     const out = [];
                     if (process.env.ASAR_URL) out.push({ channel: "manual", version: process.env.VERSION, url: process.env.ASAR_URL });
-                    else {
-                      out.push({ channel: "public", version: r.latestVersion, url: r.downloadUrl });
-                      if (process.env.GITHUB_EVENT_NAME !== "pull_request" && r.beta && r.beta.latestVersion !== r.latestVersion)
-                        out.push({ channel: "catalyst", version: r.beta.latestVersion, url: r.beta.downloadUrl });
-                    }
+                    else out.push({ channel: "public", version: r.latestVersion, url: r.downloadUrl });
                     console.log(JSON.stringify(out));')
                   echo "builds=$builds" >> "$GITHUB_OUTPUT"
                   echo "installer=$installer" >> "$GITHUB_OUTPUT"
@@ -78,13 +77,7 @@ jobs:
               if: steps.seen.outputs.cache-hit != 'true'
               env:
                   URL: ${{ matrix.build.url }}
-              run: |
-                  if curl -fsSL -o obsidian.asar.gz "$URL"; then echo "ok=true" >> "$GITHUB_OUTPUT"
-                  else
-                      echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Could not download $URL" >&2
-                      # Public builds are always downloadable; only Catalyst ones may need a sign-in.
-                      [ "$CHANNEL" = "catalyst" ] || exit 1
-                  fi
+              run: curl -fsSL -o obsidian.asar.gz "$URL" && echo "ok=true" >> "$GITHUB_OUTPUT"
             - uses: actions/setup-node@v7
               if: steps.download.outputs.ok == 'true'
               with:
@@ -131,36 +124,24 @@ jobs:
                       ${{ runner.temp }}/obsidian-e2e/screenshots
                       ${{ runner.temp }}/obsidian-e2e/obsidian.log
                   if-no-files-found: ignore
+            # A failed download is a CI problem, not a broken plugin: the run goes red but files no issue.
             - name: Open an issue
-              if: (failure() || steps.download.outputs.ok == 'false') && github.event_name == 'schedule'
+              if: failure() && steps.download.outcome == 'success' && github.event_name == 'schedule'
               env:
                   GH_TOKEN: ${{ github.token }}
                   RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-                  DOWNLOADED: ${{ steps.download.outputs.ok }}
               run: |
-                  if [ "$DOWNLOADED" = "false" ]; then
-                      title="Obsidian $VERSION ($CHANNEL) could not be checked"
-                      body="The automated check couldn't download Obsidian $VERSION ($CHANNEL). Catalyst builds may need a signed-in download.
-
-                  To check it on a Mac that has it installed:
-
-                  \`\`\`
-                  npm run check:obsidian -- ~/Library/Application\\ Support/obsidian/obsidian-$VERSION.asar
-                  \`\`\`
-
-                  Run: $RUN"
-                  else
-                      title="Obsidian $VERSION ($CHANNEL) breaks Custom Views"
-                      body="The automated check against Obsidian $VERSION ($CHANNEL) failed. See the failing steps, screenshots and Obsidian log in the run: $RUN"
-                  fi
+                  title="Obsidian $VERSION ($CHANNEL) breaks Custom Views"
+                  body="The automated check against Obsidian $VERSION ($CHANNEL) failed. See the failing steps, screenshots and Obsidian log in the run: $RUN"
                   existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
                   if [ -n "$existing" ]; then gh issue comment "$existing" --body "Still failing: $RUN"
                   else gh issue create --title "$title" --body "$body" --label bug --assignee "${{ github.repository_owner }}"; fi
             # Report each Obsidian build once per commit, pass or fail; a new commit checks again.
+            # A build that couldn't be downloaded wasn't checked, so the next run tries it again.
             - name: Remember this build was checked
-              if: always() && github.event_name == 'schedule' && steps.seen.outputs.cache-hit != 'true'
+              if: always() && github.event_name == 'schedule' && steps.download.outcome == 'success'
               run: mkdir -p .obsidian-checked && echo "$VERSION" > .obsidian-checked/version
-            - if: always() && github.event_name == 'schedule' && steps.seen.outputs.cache-hit != 'true'
+            - if: always() && github.event_name == 'schedule' && steps.download.outcome == 'success'
               uses: actions/cache/save@v6
               with:
                   path: .obsidian-checked
