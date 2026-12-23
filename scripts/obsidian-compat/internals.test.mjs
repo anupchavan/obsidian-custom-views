@@ -20,6 +20,17 @@ test("#37: 1.15 dropped setGlobalFilters for setFilters; either shape passes, ne
 	assert.deepEqual(broken.missing, [["setGlobalFilters"], ["setFilters"]]);
 });
 
+test("#45: the preview picker requires a complete menu and search implementation", () => {
+	const shared = ["viewMenu", "searchComponent", "setSuggestions", "renderSuggestion", "onSelect", "onNext"];
+	const passes = names => result(source(names), "bases-view-menu").ok;
+	assert.equal(passes([...shared, "show", "renderViews"]), true);
+	assert.equal(passes([...shared, "createRootPage", "renderViews", "show"]), true);
+	assert.equal(passes([...shared, "createRootPage", "display"]), true);
+	assert.equal(passes([...shared, "show", "display"]), false);
+	assert.equal(passes([...shared, "createRootPage"]), false);
+	assert.equal(passes(allNames.filter(name => name !== "setSuggestions")), false);
+});
+
 test("names match whole identifiers only", () => {
 	assert.equal(result("x.setFiltersLater(); x.mysetFilters();", "bases-query-save-global-filters").ok, false);
 	assert.equal(result("{setFilters(t,e,i){}}", "bases-query-save-global-filters").ok, true);

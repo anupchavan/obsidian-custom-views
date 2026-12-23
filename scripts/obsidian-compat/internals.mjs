@@ -10,6 +10,7 @@
  * instead of replacing the old one, so older supported versions keep passing.
  * Add an entry whenever the source starts using another internal.
  */
+const picker = ["viewMenu", "searchComponent", "setSuggestions", "renderSuggestion", "onSelect", "onNext"];
 export const INTERNALS = [
 	// Bases embed factory: native filters, code buttons, note picker, Bases data provider.
 	{ id: "bases-embed-factory", usedBy: "src/native-filters/api.ts, src/bases/provider.ts, src/view-editor-native.ts, src/view-editor-note-picker.ts", anyOf: [["embedRegistry", "embedByExtension"]] },
@@ -21,7 +22,10 @@ export const INTERNALS = [
 	{ id: "bases-filter-toolbar", usedBy: "src/native-filters/api.ts (mobile and popover Rules)", anyOf: [["toolbarItem", "scrollEl", "mobileTitleEl"], ["toolbarItem", "createPage", "mobileTitleEl"]] },
 	{ id: "bases-filter-cleanup", usedBy: "src/native-filters/api.ts (destroyFormulaEditors)", anyOf: [["advancedInputEditor", "leftInputEl", "operatorComponent"]] },
 	{ id: "bases-property-menu-button", usedBy: "src/view-editor-native.ts", anyOf: [["propertyMenu", "toolbarItem"]] },
-	{ id: "bases-view-menu", usedBy: "src/view-editor-note-picker.ts", anyOf: [["viewMenu", "renderViews", "searchComponent", "setSuggestions", "renderSuggestion", "onNext", "bgEl"]] },
+	{ id: "bases-view-menu", usedBy: "src/view-editor-note-picker.ts", anyOf: [
+		[...picker, "show", "renderViews"],
+		[...picker, "createRootPage", "display"],
+	] },
 	{ id: "bases-embed-lifecycle", usedBy: "src/bases/provider.ts", anyOf: [["containingFile", "loadFile", "runnable", "errorEl"]] },
 	// Canvas preview surface in the view editor.
 	{ id: "canvas-view-factory", usedBy: "src/view-editor-surfaces.ts", anyOf: [["viewRegistry", "viewByType"]] },

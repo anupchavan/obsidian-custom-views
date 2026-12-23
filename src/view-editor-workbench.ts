@@ -303,7 +303,10 @@ export class EditorWorkbench {
 		this.closed=true; this.lifecycle.unload(); this.closePopout?.(); this.closePopout=undefined; this.observer.disconnect();
 		this.host.win.clearTimeout(this.saveTimer); this.host.win.clearTimeout(this.previewTimer);
 		void this.save(); this.preview.clear();
-		for(const dispose of this.disposeControls) dispose();
+		for (const dispose of this.disposeControls.splice(0)) {
+			try { dispose(); }
+			catch (error) { console.error("Custom Views: could not remove editor control", error); }
+		}
 		for(const {editor} of this.editors.values()) editor.destroy();
 		this.editors.clear(); this.host.empty();
 		if (this.touched) this.plugin.refreshAllViews();

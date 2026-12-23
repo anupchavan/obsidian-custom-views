@@ -4,7 +4,13 @@ import { TFile, type App } from "obsidian";
 export type CodeSection = "template" | "css" | "js";
 export const CODE_SECTIONS: CodeSection[] = ["template", "css", "js"];
 export const CODE_LABELS: Record<CodeSection, string> = { template: "HTML", css: "CSS", js: "JavaScript" };
-interface NativeButton { containerEl: HTMLElement; buttonEl: HTMLElement }
+interface NativeButton {
+	containerEl?: HTMLElement;
+	buttonEl: HTMLElement;
+	setIcon?(icon: string): void;
+	setText?(label: string): void;
+	onClick?(callback: () => void): void;
+}
 type ButtonConstructor = new (host: HTMLElement, label: string, icon: string, click: () => void) => NativeButton;
 interface Seed { controller: { propertyMenu: { toolbarItem: { button: NativeButton } } }; unload(): void }
 type Factory = (context: { app: App; containerEl: HTMLElement; sourcePath: string; linktext: string }, file: TFile, subpath: string) => Seed;
@@ -28,13 +34,22 @@ export function mountCodeButtons(app: App, host: HTMLElement, getVisible: () => 
 		}
 	};
 	for (const key of CODE_SECTIONS) {
-		const button = new Constructor(host, CODE_LABELS[key], key === "template" ? "code-xml" : key === "css" ? "paintbrush" : "braces", () => {
+		const icon = key === "template" ? "code-xml" : key === "css" ? "paintbrush" : "braces";
+		const toggle = () => {
 			const current = getVisible();
-			setVisible(current.includes(key) ? current.filter(value => value !== key) : [...current, key]); refresh();
-		});
+			setVisible(current.includes(key) ? current.filter(value => value !== key) : [...current, key]);
+			refresh();
+		};
+		// Older buttons take these arguments directly. Newer buttons use setters.
+		const button = new Constructor(host, CODE_LABELS[key], icon, toggle);
+		if (button.onClick) {
+			button.setIcon?.(icon);
+			button.setText?.(CODE_LABELS[key]);
+			button.onClick(toggle);
+		}
 		button.buttonEl.setAttribute("role", "button");
 		buttons.set(key, button);
 	}
 	refresh();
-	return () => { for (const button of buttons.values()) button.containerEl.remove(); };
+	return () => { for (const button of buttons.values()) (button.containerEl ?? button.buttonEl).remove(); };
 }

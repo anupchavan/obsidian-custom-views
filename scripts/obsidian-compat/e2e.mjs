@@ -150,18 +150,81 @@ await step("Rules edits in settings save to data.json", async () => {
 });
 
 await step("view editor opens with its Rules control", async () => {
-	await page.evaluate(id => {
-		app.setting.open();
-		app.setting.openTabById(id);
-		const rows = cvAll(".vertical-tab-content .setting-item [aria-label='View actions']");
-		if (!rows.length) throw new Error("no view rows in settings");
-		rows[0].click();
-	}, PLUGIN);
-	await until("the view actions menu", () => page.evaluate(() =>
-		cvAll(".menu .menu-item-title").some(el => el.textContent === "Open view editor")));
-	await page.evaluate(() => cvAll(".menu .menu-item-title").find(el => el.textContent === "Open view editor").click());
+	if (process.platform === "darwin") {
+		// The macOS actions menu is native and isn't visible to DOM queries.
+		await page.evaluate(id => {
+			app.setting.open();
+			app.setting.openTabById(id);
+			app.setting.activeTab.openEditModal(app.plugins.plugins[id].settings.views[0]);
+		}, PLUGIN);
+		await until("Open view editor in the settings dialog", () => page.evaluate(() => {
+			const button = cvAll(".modal-container .cv-labeled-extra-button, .modal-container button")
+				.find(el => el.textContent.trim() === "Open view editor");
+			button?.click();
+			return Boolean(button);
+		}));
+	} else {
+		await page.evaluate(id => {
+			app.setting.open();
+			app.setting.openTabById(id);
+			const rows = cvAll(".vertical-tab-content .setting-item [aria-label='View actions']");
+			if (!rows.length) throw new Error("no view rows in settings");
+			rows[0].click();
+		}, PLUGIN);
+		await until("the view actions menu", () => page.evaluate(() =>
+			cvAll(".menu .menu-item-title").some(el => el.textContent === "Open view editor")));
+		await page.evaluate(() => cvAll(".menu .menu-item-title").find(el => el.textContent === "Open view editor").click());
+	}
 	await until("the view editor's Rules control", () => page.evaluate(() =>
 		Boolean(document.querySelector(".workspace-leaf.mod-active .cv-editor-filter")?.textContent?.includes("Rules"))), 15000);
+});
+
+// #45: the editor can open even when its native toolbar controls are broken.
+await step("code buttons toggle editor panels", async () => {
+	await page.evaluate(() => {
+		const buttons = cvAll(".workspace-leaf.mod-active .cv-editor-code .cv-editor-toolbar [aria-pressed]");
+		for (const label of ["HTML", "CSS", "JavaScript"]) {
+			const button = buttons.find(el => el.textContent.trim() === label);
+			if (!button) throw new Error(`missing ${label} button`);
+			const section = cvAll(".workspace-leaf.mod-active .cv-editor-section")
+				.find(el => el.querySelector(".cv-editor-section-heading")?.textContent.trim() === label);
+			if (!section) throw new Error(`missing ${label} panel`);
+			const hidden = section.hidden;
+			button.click();
+			if (section.hidden === hidden || button.getAttribute("aria-pressed") !== String(hidden)) {
+				throw new Error(`${label} did not toggle`);
+			}
+			button.click();
+			if (section.hidden !== hidden) throw new Error(`${label} did not restore`);
+		}
+	});
+});
+
+await step("preview picker searches matching notes by path and selects one", async () => {
+	await page.evaluate(() => cvOne(".workspace-leaf.mod-active .cv-editor-note [role=button]").click());
+	const names = () => page.evaluate(() => cvAll(".bases-views-page .bases-toolbar-menu-item-name").map(el => el.textContent));
+	await until("only the matching note", async () => (await names()).join() === "Arrival");
+	const search = value => page.evaluate(text => {
+		const input = cvOne(".bases-views-page input");
+		input.value = text;
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	}, value);
+	await search("Other");
+	await until("no matching notes", async () => !(await names()).length);
+	await search("Movies/");
+	await until("a match by folder", async () => (await names()).join() === "Arrival");
+	await page.evaluate(() => cvOne(".bases-views-page .bases-toolbar-menu-item-name").click());
+	await until("the selected preview note", () => page.evaluate(() =>
+		cvOne(".workspace-leaf.mod-active .cv-editor-note")?.textContent.includes("Arrival")));
+});
+
+await step("view editor closes cleanly", async () => {
+	await page.evaluate(() => {
+		const [leaf] = app.workspace.getLeavesOfType("custom-views-editor");
+		if (!leaf) throw new Error("no editor to close");
+		leaf.detach();
+	});
+	await until("editor removal", () => page.evaluate(() => !cvOne(".cv-editor-layout")));
 });
 
 await step("no Custom Views errors in the console", async () => {
