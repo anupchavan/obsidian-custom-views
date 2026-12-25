@@ -40,10 +40,12 @@ jobs:
                   ASAR_URL: ${{ inputs.asar_url }}
                   VERSION: ${{ inputs.version }}
               run: |
-                  releases=$(curl -fsSL https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json)
+                  # Retry transient HTTP errors (including 503) with curl's exponential backoff.
+                  curl -fsSL --retry 5 --connect-timeout 15 --max-time 60 -o releases.json \
+                    https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json
                   installer=$(gh api repos/obsidianmd/obsidian-releases/releases/latest --jq '[.assets[] | select(.name | test("^Obsidian-[0-9.]+\\.AppImage$"))][0].browser_download_url')
-                  builds=$(RELEASES="$releases" node -e '
-                    const r = JSON.parse(process.env.RELEASES);
+                  builds=$(node -e '
+                    const r = require("./releases.json");
                     const out = [];
                     if (process.env.ASAR_URL) out.push({ channel: "manual", version: process.env.VERSION, url: process.env.ASAR_URL });
                     else out.push({ channel: "public", version: r.latestVersion, url: r.downloadUrl });
@@ -77,7 +79,15 @@ jobs:
               if: steps.seen.outputs.cache-hit != 'true'
               env:
                   URL: ${{ matrix.build.url }}
-              run: curl -fsSL -o obsidian.asar.gz "$URL" && echo "ok=true" >> "$GITHUB_OUTPUT"
+                  INSTALLER: ${{ needs.resolve.outputs.installer }}
+              run: |
+                  # Both downloads must succeed before we can report or cache a compatibility result.
+                  download() {
+                    curl -fsSL --retry 5 --connect-timeout 15 --max-time 300 -o "$1" "$2"
+                  }
+                  download obsidian.asar.gz "$URL" || exit 1
+                  download "$RUNNER_TEMP/Obsidian.AppImage" "$INSTALLER" || exit 1
+                  echo "ok=true" >> "$GITHUB_OUTPUT"
             - uses: actions/setup-node@v7
               if: steps.download.outputs.ok == 'true'
               with:
@@ -103,12 +113,9 @@ jobs:
                   node scripts/obsidian-compat/check-internals.mjs obsidian.asar.gz
             - name: Start Obsidian ${{ matrix.build.version }}
               if: steps.download.outputs.ok == 'true'
-              env:
-                  INSTALLER: ${{ needs.resolve.outputs.installer }}
               run: |
                   sudo apt-get update -qq
                   sudo apt-get install -y -qq xvfb libgbm1 libnss3 libasound2t64 libgtk-3-0 libxss1 >/dev/null
-                  curl -fsSL -o "$RUNNER_TEMP/Obsidian.AppImage" "$INSTALLER"
                   scripts/obsidian-compat/run-obsidian.sh "$PWD/obsidian.asar.gz" "$RUNNER_TEMP/Obsidian.AppImage" "$VERSION"
             - name: Run the plugin in Obsidian
               if: steps.download.outputs.ok == 'true'
